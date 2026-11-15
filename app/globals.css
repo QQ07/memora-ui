@@ -1,8 +1,12 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --background: #f8f7f3;
+  --foreground: #262923;
+  --muted: #777a72;
+  --line: #e8e7e1;
+  --surface: #fffefa;
+  --green: #526851;
 }
 
 @theme inline {
@@ -12,15 +16,56 @@
   --font-mono: var(--font-geist-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+* {
+  box-sizing: border-box;
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
+  margin: 0;
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+}
+
+button,
+a {
+  -webkit-tap-highlight-color: transparent;
+}
+
+::selection {
+  background: #dce5d8;
+  color: #263526;
+}
+
+.memory-columns {
+  columns: 3 220px;
+  column-gap: 18px;
+}
+
+.memory-columns > * {
+  break-inside: avoid;
+  margin-bottom: 18px;
+}
+
+.soft-scrollbar {
+  scrollbar-color: #d8d8d0 transparent;
+  scrollbar-width: thin;
+}
+
+@media (max-width: 760px) {
+  .memory-columns {
+    columns: 2 145px;
+    column-gap: 12px;
+  }
+
+  .memory-columns > * {
+    margin-bottom: 12px;
+  }
 }
