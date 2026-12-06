@@ -2,12 +2,11 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   Archive,
   CalendarDays,
   Camera,
-  ChevronDown,
   House,
   Image as ImageIcon,
   Menu,
@@ -16,8 +15,11 @@ import {
   Sparkles,
   X,
   BookOpen,
+  LogOut,
 } from "lucide-react";
 import { useMemora } from "@/components/memora-context";
+import { signOut } from "@/lib/auth-client";
+import type { Owner } from "@/lib/auth";
 
 const navigation = [
   { href: "/dashboard", label: "Home", icon: House },
@@ -101,11 +103,19 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   );
 }
 
-export function AppShell({ children }: { children: React.ReactNode }) {
+export function AppShell({
+  children,
+  owner,
+}: {
+  children: React.ReactNode;
+  owner: Owner;
+}) {
   const { searchTerm, setSearchTerm, addPhotos } = useMemora();
+  const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const [dateLabel, setDateLabel] = useState("");
+  const [signOutError, setSignOutError] = useState("");
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -119,6 +129,26 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     }, 0);
     return () => window.clearTimeout(timer);
   }, []);
+
+  async function handleSignOut() {
+    setSignOutError("");
+    try {
+      await signOut();
+      router.replace("/login");
+      router.refresh();
+    } catch {
+      setSignOutError("Could not sign out. Please try again.");
+    }
+  }
+
+  const initials =
+    owner.name
+      .trim()
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((part) => part[0] ?? "")
+      .join("")
+      .toUpperCase() || owner.email[0]?.toUpperCase() || "M";
 
   return (
     <div className="min-h-screen bg-[var(--background)] text-[var(--foreground)]">
@@ -198,20 +228,26 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 event.target.value = "";
               }}
             />
+            <span className="hidden max-w-[150px] truncate text-[11px] text-[#686b63] md:block">
+              {owner.email}
+            </span>
             <button
-              className="flex h-10 shrink-0 items-center gap-2 rounded-xl px-1.5 text-left hover:bg-[#eeede7]"
-              aria-label="Profile menu"
-              suppressHydrationWarning
+              className="flex h-10 shrink-0 items-center gap-2 rounded-xl px-1.5 text-left hover:bg-[#eeede7] disabled:opacity-60"
+              aria-label="Sign out"
+              title="Sign out"
+              onClick={handleSignOut}
             >
               <span className="grid size-8 place-items-center rounded-full bg-[#ded6c8] text-[10px] font-semibold text-[#625e54]">
-                AM
+                {initials}
               </span>
-              <ChevronDown
-                size={13}
-                className="hidden text-[#93958d] sm:block"
-              />
+              <LogOut size={15} className="text-[#686b63]" />
             </button>
           </div>
+          {signOutError && (
+            <p role="alert" className="pb-2 text-right text-[11px] text-red-700">
+              {signOutError}
+            </p>
+          )}
         </header>
         <main className="mx-auto min-h-[calc(100vh-72px)] max-w-[1480px] px-4 py-8 sm:px-7 sm:py-10 lg:px-10">
           {children}
