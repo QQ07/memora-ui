@@ -72,7 +72,13 @@ export function MemoraProvider({ children }: { children: React.ReactNode }) {
             year: String(createdAt.getFullYear()),
           };
         });
-        setLocalPhotos(additions);
+        setLocalPhotos((current) => {
+          const loadedIds = new Set(additions.map((photo) => photo.id));
+          return [
+            ...additions,
+            ...current.filter((photo) => !loadedIds.has(photo.id)),
+          ];
+        });
       })
       .catch(() => undefined);
     return () => {
