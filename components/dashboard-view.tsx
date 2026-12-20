@@ -43,7 +43,14 @@ function SectionHeading({
 }
 
 export default function DashboardView() {
-  const { photos, journalEntries, addPhotos } = useMemora();
+  const {
+    photos,
+    journalEntries,
+    addPhotos,
+    uploadStates,
+    failedFiles,
+    retryPhotoUpload,
+  } = useMemora();
   const fileInput = useRef<HTMLInputElement>(null);
   const [currentDate, setCurrentDate] = useState("");
 
@@ -129,6 +136,51 @@ export default function DashboardView() {
           </Button>
         </div>
       </section>
+
+      {Object.keys(uploadStates).length > 0 && (
+        <section
+          aria-label="Photo upload status"
+          className="grid gap-2 rounded-2xl border border-[#e7e5dd] bg-[#fffefa] p-3"
+        >
+          {Object.entries(uploadStates).map(([key, state]) => {
+            const file = failedFiles[key];
+            const label =
+              file?.name ||
+              key.slice(0, key.lastIndexOf(":")) ||
+              "Uploaded photo";
+            return (
+              <div
+                key={key}
+                className="flex items-center justify-between gap-3 rounded-xl bg-[#f7f7f1] px-3 py-2 text-[11px]"
+              >
+                <span className="min-w-0 truncate text-[#555950]">{label}</span>
+                {state.status === "uploading" && (
+                  <span className="shrink-0 text-[#687c62]">
+                    {state.progress}%
+                  </span>
+                )}
+                {state.status === "success" && (
+                  <span className="shrink-0 text-[#687c62]">Uploaded</span>
+                )}
+                {state.status === "error" && (
+                  <span className="flex shrink-0 items-center gap-2 text-[#9b5b4c]">
+                    {state.message}
+                    {file && (
+                      <button
+                        type="button"
+                        className="rounded-md border border-[#d8d4c8] bg-white px-2 py-1 text-[#555950]"
+                        onClick={() => void retryPhotoUpload(file)}
+                      >
+                        Retry
+                      </button>
+                    )}
+                  </span>
+                )}
+              </div>
+            );
+          })}
+        </section>
+      )}
 
       <section aria-label="Quick actions" className="grid gap-3 sm:grid-cols-3">
         <button

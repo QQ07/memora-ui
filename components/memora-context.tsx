@@ -1,18 +1,28 @@
 "use client";
 
-import { createContext, useContext, useMemo, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import {
   journalEntries,
   photos,
   type JournalEntry,
   type MemoryPhoto,
 } from "@/lib/memora-data";
+import { getApiBaseUrl } from "@/lib/api-url";
+
+export type PhotoUploadStatus =
+  | { status: "uploading"; progress: number }
+  | { status: "success" }
+  | { status: "error"; message: string };
 
 interface MemoraContextValue {
   searchTerm: string;
   setSearchTerm: (term: string) => void;
   photos: MemoryPhoto[];
-  addPhotos: (files: FileList) => void;
+  uploadStates: Record<string, PhotoUploadStatus>;
+  failedFiles: Record<string, File>;
+  addPhotos: (files: FileList) => Promise<void>;
+  retryPhotoUpload: (file: File) => Promise<void>;
+  deletePhoto: (id: string) => Promise<void>;
   journalEntries: JournalEntry[];
   addJournalEntry: (entry: Omit<JournalEntry, "id">) => void;
 }
@@ -23,28 +33,162 @@ export function MemoraProvider({ children }: { children: React.ReactNode }) {
   const [searchTerm, setSearchTerm] = useState("");
   const [localPhotos, setLocalPhotos] = useState<MemoryPhoto[]>([]);
   const [localEntries, setLocalEntries] = useState<JournalEntry[]>([]);
+  const [uploadStates, setUploadStates] = useState<
+    Record<string, PhotoUploadStatus>
+  >({});
+  const [failedFiles, setFailedFiles] = useState<Record<string, File>>({});
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetch(`${getApiBaseUrl()}/api/v1/photos`, {
+      credentials: "include",
+      cache: "no-store",
+    })
+      .then(async (response) => {
+        if (!response.ok) return;
+        const result = (await response.json()) as {
+          photos: Array<{
+            id: string;
+            caption: string | null;
+            createdAt: string | number | Date;
+            src: string;
+          }>;
+        };
+        if (cancelled) return;
+        const additions = result.photos.map((photo) => {
+          const createdAt =
+            typeof photo.createdAt === "number"
+              ? new Date(photo.createdAt)
+              : new Date(photo.createdAt);
+          return {
+            id: photo.id,
+            src: `${getApiBaseUrl()}${photo.src}`,
+            alt: photo.caption || "Uploaded memory",
+            date: new Intl.DateTimeFormat("en", { dateStyle: "medium" }).format(
+              createdAt,
+            ),
+            width: 1000,
+            height: 1200,
+            year: String(createdAt.getFullYear()),
+          };
+        });
+        setLocalPhotos(additions);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const uploadPhoto = (file: File): Promise<void> =>
+    new Promise((resolve, reject) => {
+      const key = `${file.name}:${file.size}:${file.lastModified}`;
+      setUploadStates((current) => ({
+        ...current,
+        [key]: { status: "uploading", progress: 0 },
+      }));
+      setFailedFiles((current) => ({ ...current, [key]: file }));
+
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", `${getApiBaseUrl()}/api/v1/photos`, true);
+      xhr.withCredentials = true;
+      xhr.upload.onprogress = (event) => {
+        if (!event.lengthComputable) return;
+        const progress = Math.round((event.loaded / event.total) * 100);
+        setUploadStates((current) => ({
+          ...current,
+          [key]: { status: "uploading", progress },
+        }));
+      };
+      xhr.onerror = () => {
+        const message = "Upload could not reach the server.";
+        setUploadStates((current) => ({
+          ...current,
+          [key]: { status: "error", message },
+        }));
+        reject(new Error(message));
+      };
+      xhr.onload = () => {
+        if (xhr.status < 200 || xhr.status >= 300) {
+          let message = `Upload failed (${xhr.status}).`;
+          try {
+            const result = JSON.parse(xhr.responseText) as { error?: string };
+            if (result.error) message = result.error;
+          } catch {}
+          setUploadStates((current) => ({
+            ...current,
+            [key]: { status: "error", message },
+          }));
+          reject(new Error(message));
+          return;
+        }
+        setUploadStates((current) => ({
+          ...current,
+          [key]: { status: "success" },
+        }));
+        setFailedFiles((current) => {
+          const next = { ...current };
+          delete next[key];
+          return next;
+        });
+        try {
+          const result = JSON.parse(xhr.responseText) as {
+            photo: {
+              id: string;
+              caption: string | null;
+              createdAt: string | number | Date;
+              src: string;
+            };
+          };
+          const createdAt =
+            typeof result.photo.createdAt === "number"
+              ? new Date(result.photo.createdAt)
+              : new Date(result.photo.createdAt);
+          setLocalPhotos((current) => [
+            {
+              id: result.photo.id,
+              src: `${getApiBaseUrl()}${result.photo.src}`,
+              alt: result.photo.caption || file.name || "Uploaded memory",
+              date: new Intl.DateTimeFormat("en", { dateStyle: "medium" }).format(
+                createdAt,
+              ),
+              width: 1000,
+              height: 1200,
+              year: String(createdAt.getFullYear()),
+            },
+            ...current,
+          ]);
+        } catch {}
+        resolve();
+      };
+
+      const form = new FormData();
+      form.append("file", file);
+      xhr.send(form);
+    });
 
   const value = useMemo(
     () => ({
       searchTerm,
       setSearchTerm,
       photos: [...localPhotos, ...photos],
-      addPhotos: (files: FileList) => {
-        const additions = Array.from(files)
-          .filter((file) => file.type.startsWith("image/"))
-          .map((file, index) => ({
-            id: `local-${Date.now()}-${index}`,
-            src: URL.createObjectURL(file),
-            alt: file.name || "Uploaded memory",
-            date: new Intl.DateTimeFormat("en", { dateStyle: "medium" }).format(
-              new Date(),
-            ),
-            location: "Recently added",
-            width: 1000,
-            height: 1200,
-            year: String(new Date().getFullYear()),
-          }));
-        setLocalPhotos((current) => [...additions, ...current]);
+      uploadStates,
+      failedFiles,
+      addPhotos: async (files: FileList) => {
+        await Promise.allSettled(Array.from(files).map(uploadPhoto));
+      },
+      retryPhotoUpload: async (file: File) => {
+        await uploadPhoto(file);
+      },
+      deletePhoto: async (id: string) => {
+        const response = await fetch(
+          `${getApiBaseUrl()}/api/v1/photos/${encodeURIComponent(id)}`,
+          { method: "DELETE", credentials: "include" },
+        );
+        if (!response.ok) {
+          throw new Error("Could not delete the photo.");
+        }
+        setLocalPhotos((current) => current.filter((photo) => photo.id !== id));
       },
       journalEntries: [...localEntries, ...journalEntries],
       addJournalEntry: (entry: Omit<JournalEntry, "id">) => {
@@ -54,7 +198,7 @@ export function MemoraProvider({ children }: { children: React.ReactNode }) {
         ]);
       },
     }),
-    [localEntries, localPhotos, searchTerm],
+    [failedFiles, localEntries, localPhotos, searchTerm, uploadStates],
   );
 
   return (
