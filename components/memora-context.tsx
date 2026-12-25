@@ -24,15 +24,41 @@ interface MemoraContextValue {
   retryPhotoUpload: (file: File) => Promise<void>;
   deletePhoto: (id: string) => Promise<void>;
   journalEntries: JournalEntry[];
-  addJournalEntry: (entry: Omit<JournalEntry, "id">) => void;
+  journalLoadError: string | null;
+  addJournalEntry: (entry: Omit<JournalEntry, "id">) => Promise<void>;
 }
 
 const MemoraContext = createContext<MemoraContextValue | null>(null);
+
+type ApiJournalEntry = {
+  id: string;
+  title: string;
+  body: string;
+  photoId: string | null;
+  createdAt: string | number;
+};
+
+function mapJournalEntry(entry: ApiJournalEntry): JournalEntry {
+  const createdAt = new Date(entry.createdAt);
+  return {
+    id: entry.id,
+    title: entry.title,
+    body: entry.body,
+    excerpt: entry.body.slice(0, 130) + (entry.body.length > 130 ? "…" : ""),
+    date: new Intl.DateTimeFormat("en", {
+      month: "long",
+      day: "numeric",
+      year: "numeric",
+    }).format(createdAt),
+    photoId: entry.photoId,
+  };
+}
 
 export function MemoraProvider({ children }: { children: React.ReactNode }) {
   const [searchTerm, setSearchTerm] = useState("");
   const [localPhotos, setLocalPhotos] = useState<MemoryPhoto[]>([]);
   const [localEntries, setLocalEntries] = useState<JournalEntry[]>([]);
+  const [journalLoadError, setJournalLoadError] = useState<string | null>(null);
   const [uploadStates, setUploadStates] = useState<
     Record<string, PhotoUploadStatus>
   >({});
@@ -81,6 +107,43 @@ export function MemoraProvider({ children }: { children: React.ReactNode }) {
         });
       })
       .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetch(`${getApiBaseUrl()}/api/v1/journal-entries`, {
+      credentials: "include",
+      cache: "no-store",
+    })
+      .then(async (response) => {
+        if (!response.ok) {
+          throw new Error(
+            `Journal entries could not be loaded (HTTP ${response.status}).`,
+          );
+        }
+        const result = (await response.json()) as {
+          entries: ApiJournalEntry[];
+        };
+        if (cancelled) return;
+        const loadedEntries = result.entries.map(mapJournalEntry);
+        const loadedIds = new Set(loadedEntries.map((entry) => entry.id));
+        setLocalEntries((current) => [
+          ...current.filter((entry) => !loadedIds.has(entry.id)),
+          ...loadedEntries,
+        ]);
+        setJournalLoadError(null);
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        setJournalLoadError(
+          error instanceof Error
+            ? error.message
+            : "Journal entries could not be loaded.",
+        );
+      });
     return () => {
       cancelled = true;
     };
@@ -197,14 +260,44 @@ export function MemoraProvider({ children }: { children: React.ReactNode }) {
         setLocalPhotos((current) => current.filter((photo) => photo.id !== id));
       },
       journalEntries: [...localEntries, ...journalEntries],
-      addJournalEntry: (entry: Omit<JournalEntry, "id">) => {
+      journalLoadError,
+      addJournalEntry: async (entry: Omit<JournalEntry, "id">) => {
+        const response = await fetch(
+          `${getApiBaseUrl()}/api/v1/journal-entries`,
+          {
+            method: "POST",
+            credentials: "include",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              title: entry.title,
+              body: entry.body,
+              photoId: localPhotos.some((photo) => photo.id === entry.photoId)
+                ? entry.photoId
+                : null,
+            }),
+          },
+        );
+        if (!response.ok) {
+          throw new Error(
+            `Journal entry could not be saved (HTTP ${response.status}).`,
+          );
+        }
+        const result = (await response.json()) as { entry: ApiJournalEntry };
+        const savedEntry = mapJournalEntry(result.entry);
         setLocalEntries((current) => [
-          { ...entry, id: `entry-${Date.now()}` },
+          savedEntry,
           ...current,
         ]);
       },
     }),
-    [failedFiles, localEntries, localPhotos, searchTerm, uploadStates],
+    [
+      failedFiles,
+      journalLoadError,
+      localEntries,
+      localPhotos,
+      searchTerm,
+      uploadStates,
+    ],
   );
 
   return (

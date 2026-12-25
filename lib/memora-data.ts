@@ -14,7 +14,7 @@ export interface JournalEntry {
   title: string;
   excerpt: string;
   date: string;
-  photoId: string;
+  photoId: string | null;
   body: string;
 }
 

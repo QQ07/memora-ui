@@ -8,36 +8,54 @@ import { PageHeading } from "@/components/page-heading";
 import { useMemora } from "@/components/memora-context";
 
 export default function JournalView() {
-  const { photos, journalEntries, addJournalEntry, searchTerm } = useMemora();
+  const {
+    photos,
+    journalEntries,
+    journalLoadError,
+    addJournalEntry,
+    searchTerm,
+  } = useMemora();
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [photoId, setPhotoId] = useState(photos[0]?.id ?? "");
   const [saved, setSaved] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const visibleEntries = journalEntries.filter((entry) =>
     `${entry.title} ${entry.excerpt} ${entry.date}`
       .toLowerCase()
       .includes(searchTerm.toLowerCase()),
   );
 
-  const saveEntry = (event: React.FormEvent<HTMLFormElement>) => {
+  const saveEntry = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!title.trim() || !body.trim()) return;
-    addJournalEntry({
-      title: title.trim(),
-      body: body.trim(),
-      excerpt:
-        body.trim().slice(0, 130) + (body.trim().length > 130 ? "…" : ""),
-      date: new Intl.DateTimeFormat("en", {
-        month: "long",
-        day: "numeric",
-        year: "numeric",
-      }).format(new Date()),
-      photoId,
-    });
-    setTitle("");
-    setBody("");
-    setSaved(true);
-    window.setTimeout(() => setSaved(false), 2200);
+    if (!title.trim() || !body.trim() || saving) return;
+    setSaving(true);
+    setSaveError(null);
+    try {
+      await addJournalEntry({
+        title: title.trim(),
+        body: body.trim(),
+        excerpt:
+          body.trim().slice(0, 130) + (body.trim().length > 130 ? "…" : ""),
+        date: new Intl.DateTimeFormat("en", {
+          month: "long",
+          day: "numeric",
+          year: "numeric",
+        }).format(new Date()),
+        photoId,
+      });
+      setTitle("");
+      setBody("");
+      setSaved(true);
+      window.setTimeout(() => setSaved(false), 2200);
+    } catch (error) {
+      setSaveError(
+        error instanceof Error ? error.message : "Journal entry could not be saved.",
+      );
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -60,6 +78,11 @@ export default function JournalView() {
               {visibleEntries.length} entries
             </span>
           </div>
+          {journalLoadError && (
+            <p role="alert" className="py-3 text-[11px] text-red-700">
+              {journalLoadError}
+            </p>
+          )}
           {visibleEntries.map((entry) => {
             const photo =
               photos.find((item) => item.id === entry.photoId) ?? photos[0];
@@ -137,6 +160,11 @@ export default function JournalView() {
             rows={8}
             className="w-full resize-y bg-transparent py-2 text-[12px] leading-[1.8] text-[#52564f] outline-none placeholder:text-[#a3a49c]"
           />
+          {saveError && (
+            <p role="alert" className="mt-2 text-[11px] text-red-700">
+              {saveError}
+            </p>
+          )}
           <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-[#eeece5] pt-4">
             <label
               className="flex items-center gap-2 text-[10px] text-[#777a71]"
@@ -159,7 +187,7 @@ export default function JournalView() {
             <Button
               type="submit"
               size="sm"
-              disabled={!title.trim() || !body.trim()}
+              disabled={!title.trim() || !body.trim() || saving}
               className="h-9 rounded-lg px-3.5 text-[10px] font-semibold"
             >
               {saved ? (
@@ -167,7 +195,7 @@ export default function JournalView() {
                   <Check size={14} /> Saved
                 </>
               ) : (
-                "Save entry"
+                saving ? "Saving…" : "Save entry"
               )}
             </Button>
           </div>
